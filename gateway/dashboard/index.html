@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API Gateway Dashboard</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1c2430; --muted: #6a7585; --line: #e3e7ed;
+    --accent: #2f6fed; --ok: #1f9d55; --warn: #d98b0b; --bad: #d64545;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12161c; --card: #1a2029; --text: #e6e9ee; --muted: #8b96a7; --line: #2a3340;
+      --accent: #6b9bff; --ok: #3cc47c; --warn: #e5a53a; --bad: #ef6b6b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+           padding: 14px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+  h1 { font-size: 17px; margin: 0; }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  input, select, button { font: inherit; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px;
+                          background: var(--bg); color: var(--text); }
+  button { cursor: pointer; background: var(--accent); color: #fff; border-color: transparent; }
+  main { padding: 20px; max-width: 1200px; margin: 0 auto; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .tile .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tile .value { font-size: 26px; font-weight: 600; margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 12px; }
+  @media (max-width: 520px) { .grid { grid-template-columns: 1fr; } }
+  h2 { font-size: 14px; margin: 0 0 10px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; color: #fff; }
+  .pill.ok { background: var(--ok); } .pill.bad { background: var(--bad); } .pill.warn { background: var(--warn); }
+  .pill.none { background: var(--muted); }
+  .bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding-top: 6px; }
+  .bars .bar { flex: 1; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; position: relative; }
+  .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-top: 4px; }
+  .reason { display: grid; grid-template-columns: 130px 1fr 40px; gap: 8px; align-items: center; margin: 5px 0; }
+  .reason .track { background: var(--line); border-radius: 4px; height: 10px; }
+  .reason .fill { background: var(--bad); height: 10px; border-radius: 4px; }
+  .muted { color: var(--muted); }
+  #status { font-size: 12px; color: var(--muted); }
+  #error { display: none; margin: 0 0 12px; padding: 10px 14px; border-radius: 8px;
+           background: color-mix(in srgb, var(--bad) 15%, var(--card)); border: 1px solid var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>API Gateway Dashboard</h1>
+  <div class="controls">
+    <input id="key" type="password" placeholder="Admin key" autocomplete="off" size="18">
+    <select id="window" title="Time window for the requests chart">
+      <option value="15">Last 15 min</option>
+      <option value="60">Last hour</option>
+      <option value="180">Last 3 hours</option>
+    </select>
+    <select id="refresh" title="Auto refresh">
+      <option value="5000">Refresh: 5s</option>
+      <option value="15000">Refresh: 15s</option>
+      <option value="0">Refresh: off</option>
+    </select>
+    <button id="go">Load</button>
+    <span id="status"></span>
+  </div>
+</header>
+
+<main>
+  <div id="error"></div>
+
+  <div class="tiles">
+    <div class="card tile"><div class="label">Total requests</div><div class="value" id="t-total">-</div></div>
+    <div class="card tile"><div class="label">Blocked</div><div class="value" id="t-blocked">-</div></div>
+    <div class="card tile"><div class="label">Avg response time</div><div class="value" id="t-latency">-</div></div>
+    <div class="card tile"><div class="label">Backend error rate</div><div class="value" id="t-errors">-</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Requests per minute</h2>
+      <div class="bars" id="rpm"></div>
+      <div class="axis"><span id="rpm-start"></span><span id="rpm-end"></span></div>
+    </div>
+
+    <div class="card">
+      <h2>Last 7 days <span class="muted">(from usage_daily)</span></h2>
+      <div class="bars" id="daily"></div>
+      <div class="axis"><span id="daily-start"></span><span id="daily-end"></span></div>
+    </div>
+
+    <div class="card">
+      <h2>Backends</h2>
+      <table><thead><tr><th>Service</th><th>Health</th><th>Circuit</th><th class="num">Requests</th>
+        <th class="num">Error rate</th><th class="num">Avg ms</th></tr></thead>
+        <tbody id="backends"></tbody></table>
+    </div>
+
+    <div class="card">
+      <h2>Why requests were blocked</h2>
+      <div id="reasons"></div>
+    </div>
+
+    <div class="card">
+      <h2>Routes</h2>
+      <table><thead><tr><th>Route</th><th class="num">Requests</th><th class="num">Blocked</th>
+        <th class="num">Errors</th><th class="num">Avg ms</th></tr></thead>
+        <tbody id="routes"></tbody></table>
+    </div>
+
+    <div class="card">
+      <h2>Recent admin changes</h2>
+      <table><thead><tr><th>When (UTC)</th><th>Action</th><th>Resource</th></tr></thead>
+        <tbody id="audit"></tbody></table>
+    </div>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let timer = null;
+
+// All text from the API goes through textContent, never innerHTML.
+function cell(tr, text, cls) {
+  const td = document.createElement("td");
+  td.textContent = text;
+  if (cls) td.className = cls;
+  tr.appendChild(td);
+  return td;
+}
+function pill(text, kind) {
+  const s = document.createElement("span");
+  s.className = "pill " + kind;
+  s.textContent = text;
+  return s;
+}
+function fill(tbody, rows, emptyText, cols) {
+  tbody.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const td = cell(tr, emptyText, "muted");
+    td.colSpan = cols;
+    tbody.appendChild(tr);
+    return;
+  }
+  rows.forEach((r) => tbody.appendChild(r));
+}
+const fmt = (n) => (n === null || n === undefined ? "-" : Number(n).toLocaleString());
+const pct = (x) => (x === null || x === undefined ? "-" : (x * 100).toFixed(1) + "%");
+
+async function api(path) {
+  const res = await fetch(path, { headers: { "X-Admin-Key": $("key").value } });
+  if (res.status === 401) throw new Error("Wrong or missing admin key.");
+  if (!res.ok) throw new Error(path + " returned " + res.status);
+  return res.json();
+}
+
+function drawBars(container, values, labels) {
+  container.replaceChildren();
+  const max = Math.max(1, ...values);
+  values.forEach((v, i) => {
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.style.height = Math.max(2, (v / max) * 100) + "%";
+    bar.title = labels[i] + ": " + v;
+    container.appendChild(bar);
+  });
+}
+
+function minuteSeries(series, minutes) {
+  // The API only returns minutes that had traffic. Fill the gaps with zeros.
+  const counts = new Map(series.map((p) => [new Date(p.minute + "Z").getTime(), p.requests]));
+  const now = new Date(); now.setSeconds(0, 0);
+  const values = [], labels = [];
+  for (let i = minutes - 1; i >= 0; i--) {
+    const t = now.getTime() - i * 60000;
+    values.push(counts.get(t) || 0);
+    labels.push(new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+  }
+  return { values, labels };
+}
+
+async function load() {
+  const minutes = Number($("window").value);
+  $("error").style.display = "none";
+  try {
+    const [overview, routes, daily, health, audit] = await Promise.all([
+      api("/admin/analytics/overview?minutes=" + minutes),
+      api("/admin/analytics/routes"),
+      api("/admin/analytics/daily?days=7"),
+      fetch("/health").then((r) => r.json()),
+      api("/admin/audit-logs?limit=8"),
+    ]);
+
+    const forwarded = overview.services.reduce((a, s) => a + s.requests, 0);
+    const errors = overview.services.reduce((a, s) => a + s.errors, 0);
+    $("t-total").textContent = fmt(overview.total_requests);
+    $("t-blocked").textContent = fmt(overview.blocked_requests);
+    $("t-latency").textContent = overview.avg_response_time_ms === null ? "-" : overview.avg_response_time_ms + " ms";
+    $("t-errors").textContent = forwarded ? pct(errors / forwarded) : "-";
+
+    const m = minuteSeries(overview.requests_per_minute.series, minutes);
+    drawBars($("rpm"), m.values, m.labels);
+    $("rpm-start").textContent = m.labels[0];
+    $("rpm-end").textContent = m.labels[m.labels.length - 1];
+
+    drawBars($("daily"), daily.map((d) => d.total_requests), daily.map((d) => d.day));
+    $("daily-start").textContent = daily.length ? daily[0].day : "";
+    $("daily-end").textContent = daily.length ? daily[daily.length - 1].day : "";
+
+    // Backends: join analytics, health checks and circuit state by service name
+    const names = new Set([...overview.services.map((s) => s.service), ...Object.keys(health.backends || {}),
+                           ...Object.keys(health.circuits || {})]);
+    const stats = Object.fromEntries(overview.services.map((s) => [s.service, s]));
+    const rows = [...names].sort().map((name) => {
+      const tr = document.createElement("tr");
+      cell(tr, name);
+      const h = (health.backends || {})[name];
+      const c = (health.circuits || {})[name];
+      const s = stats[name];
+      const hc = cell(tr, "");
+      hc.appendChild(h ? pill(h.status, h.status === "up" ? "ok" : "bad") : pill("not checked", "none"));
+      const cc = cell(tr, "");
+      cc.appendChild(c ? pill(c, c === "closed" ? "ok" : c === "open" ? "bad" : "warn") : pill("-", "none"));
+      cell(tr, s ? fmt(s.requests) : "-", "num");
+      cell(tr, s ? pct(s.error_rate) : "-", "num");
+      cell(tr, s && s.avg_response_time_ms !== null ? s.avg_response_time_ms : "-", "num");
+      return tr;
+    });
+    fill($("backends"), rows, "No traffic or health checks yet", 6);
+
+    // Block reasons
+    const reasons = Object.entries(overview.block_reasons).sort((a, b) => b[1] - a[1]);
+    const top = Math.max(1, ...reasons.map((r) => r[1]));
+    $("reasons").replaceChildren();
+    if (!reasons.length) {
+      const p = document.createElement("div"); p.className = "muted"; p.textContent = "Nothing blocked yet.";
+      $("reasons").appendChild(p);
+    }
+    reasons.forEach(([reason, n]) => {
+      const row = document.createElement("div"); row.className = "reason";
+      const name = document.createElement("span"); name.textContent = reason;
+      const track = document.createElement("div"); track.className = "track";
+      const f = document.createElement("div"); f.className = "fill"; f.style.width = (n / top) * 100 + "%";
+      track.appendChild(f);
+      const count = document.createElement("span"); count.className = "muted"; count.textContent = n;
+      row.append(name, track, count);
+      $("reasons").appendChild(row);
+    });
+
+    fill($("routes"), routes.map((r) => {
+      const tr = document.createElement("tr");
+      cell(tr, r.route); cell(tr, fmt(r.requests), "num"); cell(tr, fmt(r.blocked), "num");
+      cell(tr, fmt(r.errors), "num"); cell(tr, r.avg_response_time_ms ?? "-", "num");
+      return tr;
+    }), "No requests yet", 5);
+
+    fill($("audit"), audit.items.map((a) => {
+      const tr = document.createElement("tr");
+      cell(tr, a.created_at.replace("T", " ").slice(0, 19));
+      cell(tr, a.action);
+      cell(tr, a.resource_type + (a.resource_id ? " #" + a.resource_id : ""));
+      return tr;
+    }), "No admin changes yet", 3);
+
+    $("status").textContent = "Updated " + new Date().toLocaleTimeString();
+  } catch (err) {
+    $("error").textContent = err.message;
+    $("error").style.display = "block";
+  }
+}
+
+function schedule() {
+  clearInterval(timer);
+  const ms = Number($("refresh").value);
+  if (ms > 0) timer = setInterval(load, ms);
+}
+
+$("go").addEventListener("click", () => {
+  try { sessionStorage.setItem("adminKey", $("key").value); } catch (e) {}
+  load(); schedule();
+});
+$("window").addEventListener("change", load);
+$("refresh").addEventListener("change", schedule);
+$("key").addEventListener("keydown", (e) => { if (e.key === "Enter") $("go").click(); });
+
+try { $("key").value = sessionStorage.getItem("adminKey") || ""; } catch (e) {}
+if ($("key").value) { load(); schedule(); }
+</script>
+</body>
+</html>
