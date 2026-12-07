@@ -1,0 +1,59 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: gateway
+      MYSQL_USER: gateway
+      MYSQL_PASSWORD: gateway
+    ports: ["3306:3306"]
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  user-service:
+    build: { context: ./backend-services, args: { SERVICE: user_service } }
+    environment: { PORT: "8001" }
+    ports: ["8001:8001"]
+
+  product-service:
+    build: { context: ./backend-services, args: { SERVICE: product_service } }
+    environment: { PORT: "8002" }
+    ports: ["8002:8002"]
+
+  order-service:
+    build: { context: ./backend-services, args: { SERVICE: order_service } }
+    environment: { PORT: "8003" }
+    ports: ["8003:8003"]
+
+  payment-service:
+    build: { context: ./backend-services, args: { SERVICE: payment_service } }
+    environment: { PORT: "8004" }
+    ports: ["8004:8004"]
+
+  gateway:
+    build: .
+    environment:
+      DATABASE_URL: mysql+pymysql://gateway:gateway@mysql:3306/gateway
+      REDIS_URL: redis://redis:6379/0
+      ADMIN_KEY: ${ADMIN_KEY:-dev-admin-key}
+      JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-me-please-0123456789}
+    ports: ["8000:8000"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+volumes:
+  mysql-data:
